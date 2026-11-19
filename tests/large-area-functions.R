@@ -120,28 +120,15 @@ runTenLargeAreas <- function(projectRoot, scratchRoot, seed = 6847L) {
   parameters$WB_HartJohnstoneForestClasses$plotAndSaveFinalSummary <- TRUE
   times <- eval(configuration$times)
   modules <- c("Biomass_speciesData", "Biomass_borealDataPrep", "Biomass_core", "WB_HartJohnstoneForestClasses")
-  oldOptions <- options(spades.useRequire = FALSE, Require.install = FALSE,
-    Require.offlineMode = TRUE, Require.noRemotes = TRUE,
+  # Resolve missing module packages from the caller's configured repositories.
+  # Keep installations in the project library even when this function is called directly.
+  oldLibrary <- .libPaths()
+  on.exit(.libPaths(oldLibrary), add = TRUE)
+  .libPaths(c(file.path(projectRoot, "packages", "4.5"), oldLibrary))
+  oldOptions <- options(spades.useRequire = TRUE, Require.install = TRUE,
+    Require.offlineMode = FALSE, Require.noRemotes = TRUE,
     reproducible.interactiveOnDownloadFail = FALSE)
   on.exit(options(oldOptions), add = TRUE)
-  # Input downloads are allowed; automatic package installation remains disabled.
-  blockTransfer <- function(...) stop("Package installation disabled for this test.", call. = FALSE)
-  oldGuard <- getOption("tenAreas.blockTransfer")
-  options(tenAreas.blockTransfer = blockTransfer)
-  on.exit(options(tenAreas.blockTransfer = oldGuard), add = TRUE)
-  guarded <- list(utils = "install.packages")
-  # Remove only traces installed here, even if a simulation fails during initialization.
-  traced <- list()
-  on.exit(for (item in traced) untrace(item$fn, where = asNamespace(item$pkg)), add = TRUE)
-  for (pkg in names(guarded)) {
-    if (!requireNamespace(pkg, quietly = TRUE)) next
-    for (fn in guarded[[pkg]]) {
-      if (!exists(fn, asNamespace(pkg), inherits = FALSE)) next
-      if (inherits(get(fn, asNamespace(pkg)), "functionWithTrace")) stop("Existing transfer trace: ", pkg, "::", fn)
-      trace(fn, where = asNamespace(pkg), tracer = quote(getOption("tenAreas.blockTransfer")()), print = FALSE)
-      traced[[length(traced) + 1L]] <- list(pkg = pkg, fn = fn)
-    }
-  }
   # CWIM's helper otherwise uses its default remote URL despite an existing local raster.
   wetland <- file.path(projectRoot, "inputs", "canadian-wetland-inventory-v3a-classification.tif")
   stopifnot(file.exists(wetland))

@@ -10,7 +10,9 @@ instead when only function definitions are wanted; it never starts simulations.
 
 Prerequisites: the existing project package library, all four local modules, local
 SCANFI species-presence and wetland rasters, and a Google Drive token authorized via
-`googledrive::drive_auth()` in the current session. No packages are installed.
+`googledrive::drive_auth()` in the current session. Missing declared module packages
+may be installed into `packages/4.5` from the configured repositories. Automatic
+package installation is enabled; remote GitHub package resolution remains disabled.
 The batch can download large input files and boundaries; network access and enough
 disk space are required. Shared inputs, outputs, and cache must be writable.
 Outputs and cache are retained under the project; scratch defaults to
