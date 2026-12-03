@@ -53,6 +53,8 @@ If the WB_VegBasedDrainage module is part of the SpaDES simulation model, the WB
 
 Class 7 is only produced when module parameter **useDrainage** is equal to TRUE and the WB_VegBasedDrainage module is present. Otherwise Class 6 combines spruce pixels of all drainage classes.
 
+In a standalone run (no WB_VegBasedDrainage module) with **useDrainage** equal to TRUE and no WB_VegBasedDrainageMap supplied, a random two-class test map is generated if the `wbutils` package is installed (https://github.com/pedrogit/wb_utils); otherwise the module stops with an error. When the WB_VegBasedDrainage module is loaded, a missing map is always an error and is never generated.
+
 WB_VegBasedDrainage (note the "Veg" part in the name) is also based on WB_HartJohnstoneForestClasses, because the determination of drainag class is itself forest-class dependent. This relationship leads to an optional cyclic dependency between the two modules. Normally a first run of WB_HartJohnstoneForestClasses during module initialization will classify the forest to classes 1-6, without taking drainage into account. A WB_VegBasedDrainage map will then be computed and used, at the next simulation step, by the WB_HartJohnstoneForestClasses module, to refine the classification of spruce from classes 6 to classes 6 and 7.
 
 1. Initialization:

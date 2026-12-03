@@ -207,30 +207,38 @@ Init <- function(sim) {
   if (P(sim)$useDrainage){
     message("##############################################################################")   
     message("useDrainage set to TRUE. Using WB_VegBasedDrainageMap to refine the spruce classes into well drained and poorly drained spruce...")
-    if (!usesCoupledForestDrainage(sim) && !suppliedElsewhere(sim$WB_VegBasedDrainageMap) && !is.null(sim$pixelGroupMap)){
-      message("##############################################################################")   
-      message("WB_VegBasedDrainageMap not supplied.")
-      message("Please couple with the WB_VegBasedDrainage module. Generating random ",
-              "drainage map aligned on pixelGroupMap with well drained and poorly drained values...",
-              "If you don't this, set the useDrainage parameter to FALSE.")
-      
-      groups <- unique(values(sim$pixelGroupMap))
-      ext = terra::ext(sim$pixelGroupMap)
-      sim$WB_VegBasedDrainageMap <- getRandomCategoricalMap(
-        origin = c(ext$xmin, ext$ymin),
-        ncol = ncol(sim$pixelGroupMap),
-        nrow = nrow(sim$pixelGroupMap),
-        crs = crs(sim$pixelGroupMap),
-        nbregion = length(groups),
-        valuevect = 1:2
-      )
-      sim$WB_VegBasedDrainageMap <- mask(sim$WB_VegBasedDrainageMap, sim$pixelGroupMap)
+    if (!usesCoupledForestDrainage(sim) && is.null(sim$WB_VegBasedDrainageMap)) {
+      # Standalone only: when the drainage module is loaded, a missing map is an error
+      # (handled in refineHJForestClassesMap), never a reason to fabricate one.
+      if (!requireNamespace("wbutils", quietly = TRUE))
+        stop("useDrainage = TRUE requires a supplied WB_VegBasedDrainageMap or the loaded WB_VegBasedDrainage module; otherwise set useDrainage = FALSE. (A random test map can be generated if the 'wbutils' package is installed.)")
+      message("WB_VegBasedDrainageMap not supplied and no drainage module loaded.")
+      message("Please provide one. Generating a random drainage map (1 = poorly drained, 2 = well drained)...")
+      sim$WB_VegBasedDrainageMap <- getRandomDrainageMap(sim$pixelGroupMap)
     }
   }
   else {
     message("useDrainage set to FALSE. Not using any drainage map to refine WB_HartJohnstoneForestClasses...")
   }
   return(invisible(sim))
+}
+
+# Random two-class drainage map (1 = poorly drained, 2 = well drained) on the grid of `template`.
+# Test data for standalone runs only. Needs the wbutils package.
+getRandomDrainageMap <- function(template) {
+  drainage <- wbutils::getRandomCategoricalMap(
+    origin = c(terra::xmin(template), terra::ymin(template)),
+    ncol = terra::ncol(template),
+    nrow = terra::nrow(template),
+    pixelsize = terra::res(template)[1],
+    crs = terra::crs(template),
+    nbregion = 20,
+    valuevect = 1:2
+  )
+  # The helper rounds the pixel size up: force the exact grid of the template.
+  terra::ext(drainage) <- terra::ext(template)
+  names(drainage) <- "drainage"
+  drainage
 }
 
 usesCoupledForestDrainage <- function(sim) {
