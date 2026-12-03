@@ -72,11 +72,12 @@ defineModule(sim, list(
 # Events
 # SpaDES calls this function for each event of the module. The event type selects the branch:
 # init (once, at simulation start), reComputeHJForestClassesMap (the classification, repeated
-# every classification interval), plot and save (optional, only scheduled when their initial
+# every classification interval), refineHJForestClassesMap (coupled drainage only),
+# plot and save (optional, only scheduled when their initial
 # times are set), and plotAndSaveFinalSummary (once at the end, enabled by its parameter).
 # Event priorities decide the order of events scheduled at the same time:
-# lower numbers run first, so classification (8.5) runs before plot (8.75) and save (9) and
-# they always see the freshly computed map.
+# lower numbers run first: classification (8.5), coupled drainage (8.6), spruce
+# refinement (8.7), plot (8.75), save (9). Outputs always see the finalized map.
 doEvent.WB_HartJohnstoneForestClasses = function(sim, eventTime, eventType) {
   # browser()
   switch(
@@ -84,15 +85,19 @@ doEvent.WB_HartJohnstoneForestClasses = function(sim, eventTime, eventType) {
     
     init = {
       # Prepare inputs (supplied or generated) for the first classification event.
+      mod$coupledDrainage <- usesCoupledForestDrainage(sim)
       sim <- Init(sim)
       # The classification interval follows Biomass_core's succession time step so the map is
       # recomputed exactly when the cohorts change. When Biomass_core is absent (standalone
       # runs) it falls back to 10 years. NA means "follow the core module".
       interval <- P(sim)$WB_HJForestClassesTimeStep
       coreInterval <- params(sim)$Biomass_core$successionTimestep
-      if (is.na(interval)) interval <- if (is.null(coreInterval)) 10 else coreInterval
+      # Only NA asks for the default; NaN and vectors must fail before scheduling events.
+      if (length(interval) != 1L || !(is.numeric(interval) || identical(interval, NA)))
+        stop("Classification interval must be a single finite positive number (or NA).")
+      if (is.na(interval) && !is.nan(interval)) interval <- if (is.null(coreInterval)) 10 else coreInterval
       # Reject unusable intervals, and explicit values that would disagree with the core module.
-      if (length(interval) != 1L || !is.finite(interval) || interval <= 0)
+      if (length(interval) != 1L || !is.numeric(interval) || !is.finite(interval) || interval <= 0)
         stop("Classification interval must be finite and positive.")
       if (!is.null(coreInterval) && !isTRUE(all.equal(interval, as.numeric(coreInterval))))
         stop("WB_HJForestClassesTimeStep must match Biomass_core successionTimestep.")
@@ -117,12 +122,13 @@ doEvent.WB_HartJohnstoneForestClasses = function(sim, eventTime, eventType) {
 
     reComputeHJForestClassesMap = {
       # Classify the stands from the current cohort data and replace the map in sim.
-      sim <- reComputeHJForestClassesMap(sim)
-      # Store only area totals, so the final graph needs neither saved rasters nor old maps.
-      if (isTRUE(P(sim)$plotAndSaveFinalSummary)) {
-        sim$WB_HartJohnstoneForestClassesAreaHistory <- data.table::rbindlist(list(
-          sim$WB_HartJohnstoneForestClassesAreaHistory,
-          forestClassAreas(sim$WB_HartJohnstoneForestClassesMap, time(sim))))
+      sim <- reComputeHJForestClassesMap(sim, useDrainage = !mod$coupledDrainage)
+      if (mod$coupledDrainage) {
+        # Drainage owns its 8.6 event and reads this time's six-class map. Do not
+        # consult an old drainage raster or classify cohorts again during refinement.
+        sim <- scheduleEvent(sim, time(sim), "WB_HartJohnstoneForestClasses", "refineHJForestClassesMap", 8.7)
+      } else {
+        sim <- recordHJForestClassAreas(sim)
       }
       # Count this classification and schedule the next one, unless it would fall after the
       # end of the simulation.
@@ -130,6 +136,18 @@ doEvent.WB_HartJohnstoneForestClasses = function(sim, eventTime, eventType) {
       nextTime <- start(sim) + mod$classificationIndex * mod$classificationInterval
       if (nextTime <= end(sim))
         sim <- scheduleEvent(sim, nextTime, "WB_HartJohnstoneForestClasses", "reComputeHJForestClassesMap", 8.5)
+    },
+
+    refineHJForestClassesMap = {
+      drainage <- sim$WB_VegBasedDrainageMap
+      if (!inherits(drainage, "SpatRaster") || terra::nlyr(drainage) != 1L)
+        stop("Coupled spruce refinement requires WB_VegBasedDrainageMap from the current drainage event.")
+      if (!terra::compareGeom(sim$WB_HartJohnstoneForestClassesMap, drainage, stopOnError = FALSE))
+        stop("Coupled spruce refinement requires matching forest and drainage map geometry.")
+      sim$WB_HartJohnstoneForestClassesMap <- refineSpruceClasses(
+        sim$WB_HartJohnstoneForestClassesMap, drainage)
+      # Exactly one finalized snapshot per classification time, after drainage.
+      sim <- recordHJForestClassAreas(sim)
     },
 
     plot = {
@@ -189,7 +207,7 @@ Init <- function(sim) {
   if (P(sim)$useDrainage){
     message("##############################################################################")   
     message("useDrainage set to TRUE. Using WB_VegBasedDrainageMap to refine the spruce classes into well drained and poorly drained spruce...")
-    if (!suppliedElsewhere(sim$WB_VegBasedDrainageMap) && !is.null(sim$pixelGroupMap)){
+    if (!usesCoupledForestDrainage(sim) && !suppliedElsewhere(sim$WB_VegBasedDrainageMap) && !is.null(sim$pixelGroupMap)){
       message("##############################################################################")   
       message("WB_VegBasedDrainageMap not supplied.")
       message("Please couple with the WB_VegBasedDrainage module. Generating random ",
@@ -215,9 +233,25 @@ Init <- function(sim) {
   return(invisible(sim))
 }
 
-reComputeHJForestClassesMap <- function(sim) {
+usesCoupledForestDrainage <- function(sim) {
+  loaded <- SpaDES.core::modules(sim)
+  # A supplied map may be stale, so coupling depends on the loaded module, not the map.
+  loadedNames <- c(names(loaded), unlist(loaded, use.names = FALSE))
+  isTRUE(P(sim)$useDrainage) && "WB_VegBasedDrainage" %in% loadedNames
+}
+
+recordHJForestClassAreas <- function(sim) {
+  if (isTRUE(P(sim)$plotAndSaveFinalSummary)) {
+    sim$WB_HartJohnstoneForestClassesAreaHistory <- data.table::rbindlist(list(
+      sim$WB_HartJohnstoneForestClassesAreaHistory,
+      forestClassAreas(sim$WB_HartJohnstoneForestClassesMap, time(sim))))
+  }
+  invisible(sim)
+}
+
+reComputeHJForestClassesMap <- function(sim, useDrainage = TRUE) {
   drainageMap <- NULL
-  if (P(sim)$useDrainage && !is.null(sim$WB_VegBasedDrainageMap)){
+  if (useDrainage && P(sim)$useDrainage && !is.null(sim$WB_VegBasedDrainageMap)){
     drainageMap <- sim$WB_VegBasedDrainageMap
   }
   

@@ -108,6 +108,11 @@ test_that("invalid or mismatched intervals stop the simulation", {
                  "finite and positive")
     expect_error(SpaDES.core::spades(makeSim("interval-negative", list(WB_HJForestClassesTimeStep = -1))),
                  "finite and positive")
+    # These are invalid schedules, not requests to follow the core module's interval.
+    for (invalid in list(Inf, NaN, c(1, 2), numeric())) {
+      expect_error(SpaDES.core::spades(makeSim("interval-invalid",
+        list(WB_HJForestClassesTimeStep = invalid))), "[Ii]nterval|parameter|length")
+    }
     # An explicit interval must equal the Biomass_core succession timestep when it is present.
     mismatch <- makeSim("interval-mismatch", list(WB_HJForestClassesTimeStep = 3))
     SpaDES.core::params(mismatch)$Biomass_core <- list(successionTimestep = 2)

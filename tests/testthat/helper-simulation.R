@@ -39,7 +39,7 @@ spruceInputs <- function() list(
   pixelGroupMap = rast(nrows = 1, ncols = 4, vals = 1:4))
 
 # A drainage map for spruceInputs(): poorly drained (1) then well drained (2) for the two
-# spruce cells. The original module turns spruce cells with drainage 2 into class 7.
+# spruce cells. Spruce cells with drainage 1 become poorly-drained spruce (class 7).
 drainageMapFor <- function() rast(nrows = 1, ncols = 4, vals = c(1, 2, 2, 1))
 
 # Copies the module's code (not its .git folder or tests) into `modulePath`, so that a

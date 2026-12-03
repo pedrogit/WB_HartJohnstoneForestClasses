@@ -173,8 +173,18 @@ classifyStand <- function(
                                                    mapcode = "pixelGroup", 
                                                    newRasterCols ="WB_HartJohnstoneForestClasses")
 
-  # Refine spruce classification with drainage map if it is provided
-  # Refine spruce classes as well/poorly drained with drainage map if it is provided
+  refineSpruceClasses(WB_HartJohnstoneForestClassesMap, drainageMap)
+}
+
+# Refine a freshly computed six-class raster without reclassifying cohorts. Keep
+# this shared with classifyStand() so its direct API, palette and NA handling stay
+# identical to the event path. Work on a local raster, not the caller's object.
+refineSpruceClasses <- function(forestClassMap, drainageMap = NULL) {
+  WB_HartJohnstoneForestClassesMap <- if (inherits(forestClassMap, "SpatRaster"))
+    forestClassMap * 1 else forestClassMap
+  labels <- c("deci", "mixed", "conimix", "jackpine", "larch", "spruce")
+  levels <- 1:6
+  colors <- c("#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854", "#ffd92f")
   if (!is.null(drainageMap) && !all(is.na(values(drainageMap)))) {
     message("Refine the spruce class based on drainage...")
     # Add color palette values for well and poorly drained spruce

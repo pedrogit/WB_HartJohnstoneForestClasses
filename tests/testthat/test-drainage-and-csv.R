@@ -68,3 +68,34 @@ test_that("an all-NA or missing drainage map is ignored", {
   expect_equal(classValues(allNa), classValues(noDrainage))
   expect_equal(nrow(levels(allNa)[[1]]), 6L)
 })
+
+test_that("shared spruce refinement matches the direct API without modifying inputs or CSV", {
+  inputs <- spruceInputs()
+  # Include a NoData cell and unclassified drainage beneath one spruce cell.
+  inputs$pixelGroupMap[4] <- NA
+  drainage <- drainageMapFor()
+  drainage[2] <- NA
+  cohortsBefore <- copy(inputs$cohortData)
+  drainageBefore <- values(drainage)
+  base <- classifyQuietly(inputs$cohortData, inputs$pixelGroupMap)
+  baseBefore <- values(base)
+  legendBefore <- levels(base)
+  paletteBefore <- coltab(base)
+  path <- file.path(scratch, "csv", "refinement.csv")
+  direct <- classifyQuietly(inputs$cohortData, inputs$pixelGroupMap,
+                            drainageMap = drainage, classificationTablePath = path)
+  # Refinement takes only rasters: it must neither rerun cohort aggregation nor write CSV.
+  csvBefore <- readLines(path)
+  refined <- suppressMessages(refineSpruceClasses(base, drainage))
+  expect_equal(classValues(refined), c(7, 6, 4, NA))
+  expect_equal(classValues(refined), classValues(direct))
+  expect_identical(levels(refined), levels(direct))
+  expect_identical(coltab(refined), coltab(direct))
+  expect_identical(values(base), baseBefore)
+  expect_identical(levels(base), legendBefore)
+  expect_identical(coltab(base), paletteBefore)
+  expect_identical(values(drainage), drainageBefore)
+  expect_identical(inputs$cohortData, cohortsBefore)
+  expect_identical(readLines(path), csvBefore)
+  expect_equal(read.csv(path)$classInt, c(6, 6, 4, 1))
+})
