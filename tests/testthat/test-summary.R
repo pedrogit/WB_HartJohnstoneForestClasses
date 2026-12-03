@@ -24,6 +24,29 @@ test_that("class areas include absent classes and exclude NoData", {
   expect_match(plotForestClassAreas(areas)$labels$title, "WB_HartJohnstoneForestClasses", fixed = TRUE)
 })
 
+# Losing colours on disk must not drop absent classes, NoData totals, or plot support.
+test_that("saved categorical rasters without palettes retain complete area summaries", {
+  map <- rast(nrows = 1, ncols = 4, xmin = 0, xmax = 400, ymin = 0, ymax = 100,
+              crs = "EPSG:3005", vals = c(3, 6, 7, NA))
+  levels(map) <- data.frame(ID = 1:7,
+    class = c("deci", "mixed", "conimix", "jackpine", "larch", "wd_spruce", "pd_spruce"))
+  coltab(map) <- cbind(ID = 1:7,
+    col = c("#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854", "#ffd92f", "#1b4f72"))
+  expected <- forestClassAreas(map, 100)
+  file <- file.path(scratch, "summary-without-palette.tif")
+  # Exercise a categorical file without relying on driver-specific palette loss.
+  coltab(map) <- NULL
+  writeRaster(map, file, datatype = "FLT4S", overwrite = TRUE)
+  saved <- rast(file)
+  expect_null(coltab(saved)[[1L]])
+  expect_equal(nrow(cats(saved)[[1L]]), 7L)
+  actual <- forestClassAreas(saved, 100)
+  expect_equal(actual, expected)
+  expect_equal(nrow(actual), 7L)
+  expect_true(all(actual$area_ha[actual$classId %in% c(1, 2, 4, 5)] == 0))
+  expect_s3_class(plotForestClassAreas(actual), "ggplot")
+})
+
 # Coverage uses the full raster extent and does not sum repeated NoData across classes.
 test_that("coverage caption summarizes areas and percentages across times", {
   history <- data.table(year = rep(c(0, 10), each = 2), classId = rep(1:2, 2),

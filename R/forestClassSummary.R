@@ -6,13 +6,25 @@ forestClassAreas <- function(classMap, year) {
   codes <- as.vector(terra::values(classMap))
   hectares <- as.vector(terra::values(terra::cellSize(classMap, unit = "ha", mask = FALSE)))
   palette <- terra::coltab(classMap)[[1L]]
-  palette <- palette[match(legend[[1L]], palette[[1L]]), ]
+  # GeoTIFF round trips can retain categories without retaining a colour table.
+  # Defaults cover both the six-class map and the seven-class drainage split.
+  colours <- c("#66C2A5", "#FC8D62", "#8DA0CB", "#E78AC3", "#A6D854",
+               "#FFD92F", "#1B4F72")[match(legend[[1L]], 1:7)]
+  if (!is.null(palette) && nrow(palette)) {
+    # Keep any saved custom colours; use defaults only for missing palette entries.
+    matched <- match(legend[[1L]], palette[[1L]])
+    present <- !is.na(matched)
+    colours[present] <- grDevices::rgb(palette$red[matched[present]],
+      palette$green[matched[present]], palette$blue[matched[present]], maxColorValue = 255)
+  }
+  # Unknown class IDs need a saved colour rather than an invented legend colour.
+  if (anyNA(colours)) stop("No colour is available for a forest class in the legend.")
   data.table::data.table(
     year = year, classId = legend[[1L]], class = legend[[2L]],
     area_ha = vapply(legend[[1L]], function(id) {
       sum(hectares[!is.na(codes) & codes == id])
     }, numeric(1)),
-    colour = grDevices::rgb(palette$red, palette$green, palette$blue, maxColorValue = 255),
+    colour = colours,
     nodata_ha = sum(hectares[is.na(codes)]))
 }
 
