@@ -43,7 +43,7 @@ The rules are tested in this order on the total biomass of each pixel group (eve
 
 Differences from Appendix S3 that remain: thresholds use 2/3 where the appendix writes 66%; larch is inclusive at 0.75 where the appendix says "> 75%"; the deciduous class is the share of all biomass outside the four conifer groups, which includes unrecognised or missing species codes, instead of the share of broadleaf deciduous species; the mixed class is the default for everything else, so it also receives stands that the appendix leaves undefined; and biomass replaces basal area and stem density.
 
-If the WB_VegBasedDrainage module is part of the SpaDES simulation model, the WB_HartJohnstoneForestClasses spruce class will be refined to well-drained and poorly-drained spruce following to the two drainage classes produced by WB_VegBasedDrainage :
+When `useDrainage` is TRUE, a drainage map can refine the spruce class into well-drained and poorly-drained spruce:
 
 | Class Code | Description |
 |-----------|-------------|
@@ -51,22 +51,17 @@ If the WB_VegBasedDrainage module is part of the SpaDES simulation model, the WB
 | 6 | Well-drained spruce (drainage map value 2) |
 | 7 | Poorly-drained spruce (drainage map value 1) |
 
-Class 7 is only produced when module parameter **useDrainage** is equal to TRUE and the WB_VegBasedDrainage module is present. Otherwise Class 6 combines spruce pixels of all drainage classes.
+Class 7 is produced for spruce on drainage code 1 when `useDrainage` is TRUE and a usable drainage map is available, including a supplied map in a standalone run. Without drainage refinement, class 6 combines spruce pixels of all drainage classes.
 
 In a standalone run (no WB_VegBasedDrainage module) with **useDrainage** equal to TRUE and no WB_VegBasedDrainageMap supplied, a random two-class test map is generated if the `wbutils` package is installed (https://github.com/pedrogit/wb_utils); otherwise the module stops with an error. When the WB_VegBasedDrainage module is loaded, a missing map is always an error and is never generated.
 
-WB_VegBasedDrainage (note the "Veg" part in the name) is also based on WB_HartJohnstoneForestClasses, because the determination of drainag class is itself forest-class dependent. This relationship leads to an optional cyclic dependency between the two modules. Normally a first run of WB_HartJohnstoneForestClasses during module initialization will classify the forest to classes 1-6, without taking drainage into account. A WB_VegBasedDrainage map will then be computed and used, at the next simulation step, by the WB_HartJohnstoneForestClasses module, to refine the classification of spruce from classes 6 to classes 6 and 7.
+WB_VegBasedDrainage depends on forest classes to determine drainage. When it is loaded and `useDrainage` is TRUE, the modules resolve this dependency at each classification time, including the simulation start:
 
-1. Initialization:
-   - WB_HartJohnstoneForestClasses runs without drainage
-   - Forest is classified into classes 1–6
+1. Forest classification produces classes 1–6 at priority 8.5.
+2. Drainage estimation uses that current six-class map at priority 8.6.
+3. Spruce refinement uses the current drainage map at priority 8.7. Optional map plots and saves follow at priorities 8.75 and 9; the final summary runs at priority 10 at simulation end.
 
-2. Drainage estimation:
-   - WB_VegBasedDrainage uses forest classes to compute drainage
-
-3. Simulation steps:
-   - WB_HartJohnstoneForestClasses re-runs
-   - Spruce pixels are refined into well- or poorly-drained classes (6 or 7)
+The recorded area history is diagnostic output, not feedback to either classification or drainage estimation.
 
 WB_HartJohnstoneForestClasses is dynamic in that pixelGroupMap and cohort data are 
 also dynamic: relative biomass changes with time and therefore influence the forest classification. 
@@ -90,14 +85,20 @@ Racine, P., Cumming, S.G. (2026) *WB_HartJohnstoneForestClasses: A SpaDES module
 
 | Parameter | Class | Default | Description |
 | --- | --- | --- | --- |
-| WB_HJForestClassesTimeStep | integer | 10 | Return interval for classification even, as per LandR.|
-| jackPineSp | character | \"Pinu\" | Jack pine species: Vector of case insensitive species codes e.g. c(\"Pinu_ban\", \"Pinu_con\"). Can also be the whole genus: \"Pinu\" |
-| larchSp | character | \"Lari\" | Larch species: Vector of case insensitive species codes e.g. c(\"Lari_lar\", \"Lari_occ\"). Can also be the whole genus: \"Lari\" |
-| spruceSp | character | \"Pice\" | Spruce species: Vector of case insensitive species codes e.g. c(\"Pice_gla\", \"Pice_mar\"). Can also be the whole genus: \"Pice\" |
+| .plots | character | `"screen"` | Plot destination used by SpaDES plotting. |
+| .plotInitialTime | numeric | `NA` | First recurring map plot time; `NA` disables recurring map plots. |
+| .plotInterval | numeric | `NA` | Recurring map plot interval; `NA` uses the classification interval. |
+| .saveInitialTime | numeric | `NA` | First map TIFF save time; `NA` disables recurring TIFF saves. |
+| .saveInterval | numeric | `NA` | Recurring TIFF save interval; `NA` uses the classification interval. |
+| .useCache | logical | `FALSE` | SpaDES caching control. |
+| WB_HJForestClassesTimeStep | numeric | `NA` | Classification interval: `NA` follows Biomass_core's succession interval, or 10 years if it is unavailable. An explicit finite positive value must match the core interval when coupled. |
+| jackPineSp | character | `"Pinu_ban"` | Jack pine species prefixes, e.g. `c("Pinu_ban", "Pinu_con")`; `"Pinu"` matches the whole genus. |
+| larchSp | character | `"Lari"` | Larch species prefixes, e.g. `c("Lari_lar", "Lari_occ")`. |
+| spruceSp | character | `"Pice"` | Spruce species prefixes, e.g. `c("Pice_gla", "Pice_mar")`. |
 | otherConiferSp | character | `c("Abie", "Calc", "Cham", "Juni", "Pinu", "Pseu", "Sequ", "Taxu", "Thuj", "Tsug")` | Case-insensitive literal species-code prefixes for additional conifers. Applied after jack pine, larch and spruce, without double counting. An empty character vector disables this group. |
-| writeClassificationCsv | boolean | FALSE | Whether to write the classification summary CSV (`WB_HartJohnstoneForestClasses_<time>.csv`, one row per pixel group with biomass shares and class) in the output path at each classification. |
+| writeClassificationCsv | logical | FALSE | Whether to write the classification summary CSV (`WB_HartJohnstoneForestClasses_<time>.csv`, one row per pixel group with biomass shares and class before raster-based drainage refinement) in the output path at each classification. |
 | plotAndSaveFinalSummary | logical | TRUE | Display and save a PNG of stacked forest-class areas (ha) at simulation end. Independent of recurring map plots and TIFF saving. |
-| useDrainage | boolean | TRUE | Indicating if the drainage produced by the WB_VegBasedDrainage module should be taken into account to refine the spruce class into poorly-drained spruce (pd_spruce) and well-drained spruce (wd_spruce). If the WB_VegBasedDrainage module is not present, this parameter is ignored. |
+| useDrainage | logical | TRUE | Use a coupled, supplied, or standalone test drainage map to refine spruce into `pd_spruce` and `wd_spruce`. |
 
 All four species parameters use case-insensitive literal prefix matching, not
 regular expressions. Missing, blank or whitespace-padded prefixes are rejected.
@@ -105,6 +106,8 @@ regular expressions. Missing, blank or whitespace-padded prefixes are rejected.
 An empty character vector specifies no species prefixes. For `otherConiferSp`,
 it disables additional conifers while leaving the jack-pine, larch and spruce
 settings unchanged.
+
+Explicit plot and save intervals must be finite and positive when their events run.
 
 ### Final area summary
 
@@ -117,9 +120,10 @@ classified and NoData area ranges across classification times, plus classified c
 as a percentage of the full raster extent. NoData includes masked cells; this percentage
 is not necessarily the percentage of the study area with valid data.
 
-The `plotAndSaveFinalSummary` event runs once at simulation end, at priority 10, after the final
-classification and TIFF save. It displays the stacked-bar graph on the active graphics
-device using the raster's class colours, with the module name in its title. The same graph
+The `plotAndSaveFinalSummary` event runs once at simulation end, at priority 10, after any
+classification and TIFF save at that time. It displays the stacked-bar graph on the active graphics
+device using the raster's class colours, with the module name in its title. Missing palette entries
+for known classes 1–7 use default colours; unknown class IDs require a saved colour. The same graph
 is saved to `WB_HartJohnstoneForestClasses_finalSummary_<time>.png` in `outputPath(sim)`
 at 11 by 6 inches and 300 dpi; an existing file is overwritten. It does not require saved
 TIFFs or `.plotInitialTime`. Set `plotAndSaveFinalSummary = FALSE` to disable area recording,
@@ -129,15 +133,16 @@ display and PNG saving. Regular map plotting remains opt-in.
 
 | Input Object | Class | Description |
 | --- | --- | --- |
-| cohortData | data.table | Community table created from available biomass (g/m2), age and species cover data, as well as ecozonation information or equivalent. Columns: B, pixelGroup, speciesCode. |
+| cohortData | data.table or data.frame | Community table with the columns actually used: `B` (biomass, g/m²), `pixelGroup` and `speciesCode` (a factor). |
 | pixelGroupMap | SpatRaster | Community map having mapcodes matching the cohortData community table or equivalent. |
-| WB_VegBasedDrainageMap | SpatRaster | Drainage map produced by the WB_VegBasedDrainageMap module or equivalent. |
+| WB_VegBasedDrainageMap | SpatRaster | Conditional on `useDrainage`: a current map from WB_VegBasedDrainage when coupled, or a supplied map in standalone runs. Codes: 1 poorly drained, 2 well drained. See the standalone test-map fallback above. |
 
 ### Module Outputs
 
 | Output Object | Class | Description |
 | --- | --- | --- |
-| WB_HartJohnstoneForestClassesMap | SpatRaster | Raster map classified into pre-defined 6 or 7 vegetation classes. |
+| WB_HartJohnstoneForestClassesMap | SpatRaster | Runtime raster map classified into 6 or 7 vegetation classes for a SpatRaster input. Module metadata declares `RasterLayer`; a legacy RasterLayer input may produce a RasterLayer instead. |
+| WB_HartJohnstoneForestClassesAreaHistory | data.table | Available when `plotAndSaveFinalSummary` is TRUE; columns are `year`, `classId`, `class`, `area_ha`, `colour`, and `nodata_ha`. Recorded after refinement when coupled; diagnostic only. |
 
 ### Code
 
